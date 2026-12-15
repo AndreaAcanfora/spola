@@ -228,7 +228,10 @@ impl Parser<'_> {
                                 }
                                 self.i += 2;
                                 let lo = self.hex4()?;
-                                let code = 0x10000 + ((hi - 0xD800) << 10) + (lo.wrapping_sub(0xDC00) & 0x3FF);
+                                if !(0xDC00..0xE000).contains(&lo) {
+                                    return Err(self.err("unpaired surrogate"));
+                                }
+                                let code = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
                                 char::from_u32(code).ok_or_else(|| self.err("bad surrogate pair"))?
                             } else {
                                 char::from_u32(hi).ok_or_else(|| self.err("bad escape"))?
@@ -253,6 +256,7 @@ impl Parser<'_> {
         let digits = self
             .b
             .get(self.i + 1..self.i + 5)
+            .filter(|d| d.iter().all(u8::is_ascii_hexdigit))
             .ok_or_else(|| self.err("bad \\u escape"))?;
         let s = std::str::from_utf8(digits).map_err(|_| self.err("bad \\u escape"))?;
         let n = u32::from_str_radix(s, 16).map_err(|_| self.err("bad \\u escape"))?;
@@ -282,6 +286,20 @@ mod tests {
                 ("d".into(), Data::Map(vec![])),
             ])
         );
+    }
+
+    #[test]
+    fn unicode_escapes() {
+        assert_eq!(decode(r#""\u00e9\ud83d\ude00""#).unwrap(), Data::Str("é😀".into()));
+        for bad in [
+            r#""\ud83d""#,
+            r#""\ud83d\u0041""#,
+            r#""\ud83d\ud83d""#,
+            r#""\ude00""#,
+            r#""\u+123""#,
+        ] {
+            assert!(decode(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

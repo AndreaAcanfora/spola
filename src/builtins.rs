@@ -269,20 +269,16 @@ fn range(vm: &mut Vm, args: &[Value]) -> Result<Value, String> {
     if step == 0 {
         return Err("step cannot be zero".into());
     }
-    let count = if step > 0 {
-        (end - start).max(0) / step
-    } else {
-        (start - end).max(0) / -step
-    } as u64;
+    // in 128 bits, because the distance between two ints may not fit in 64
+    let (start, end, step) = (start as i128, end as i128, step as i128);
+    let distance = if step > 0 { end - start } else { start - end };
+    let count = (distance.max(0) as u128).div_ceil(step.unsigned_abs());
     if count > 50_000_000 {
         return Err("range too large".into());
     }
-    let mut items = Vec::with_capacity(count as usize + 1);
-    let mut i = start;
-    while (step > 0 && i < end) || (step < 0 && i > end) {
-        items.push(Value::Int(i));
-        i += step;
-    }
+    let items = (0..count as i128)
+        .map(|k| Value::Int((start + k * step) as i64))
+        .collect();
     Ok(new_list(vm, items))
 }
 
@@ -442,16 +438,14 @@ fn sqrt(vm: &mut Vm, args: &[Value]) -> Result<Value, String> {
 fn sort(vm: &mut Vm, args: &[Value]) -> Result<Value, String> {
     arity(args, 1)?;
     let mut items = list(vm, args[0])?.clone();
-    let mut err = None;
-    items.sort_by(|a, b| {
-        vm.compare(*a, *b).unwrap_or_else(|e| {
-            err.get_or_insert(e.message);
-            std::cmp::Ordering::Equal
-        })
-    });
-    if let Some(e) = err {
-        return Err(e);
+    // `sort_by` may panic when the order is not total, so reject mixed types and NaN before sorting: if the first
+    // item compares with every other one, they are all strings or all numbers.
+    if let Some((first, rest)) = items.split_first() {
+        for v in rest {
+            vm.compare(*first, *v).map_err(|e| e.message)?;
+        }
     }
+    items.sort_by(|a, b| vm.compare(*a, *b).unwrap_or(std::cmp::Ordering::Equal));
     Ok(new_list(vm, items))
 }
 

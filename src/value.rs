@@ -3,6 +3,7 @@
 //! Every object lives in one arena and is addressed by its index, a [`Ref`]. There are no pointers anywhere in the
 //! VM: that is what makes its whole state trivial to write to disk and read back, on any machine.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -146,6 +147,22 @@ impl Data {
                 out.push('}');
             }
         }
+    }
+}
+
+/// Compares exactly, without rounding the int to a float: above 2^53 that would make different ints equal to the same
+/// float, and the order would not be transitive. `None` if `y` is NaN.
+pub(crate) fn cmp_int_float(x: i64, y: f64) -> Option<Ordering> {
+    const TWO_63: f64 = 9_223_372_036_854_775_808.0;
+    if y.is_nan() {
+        None
+    } else if y >= TWO_63 {
+        Some(Ordering::Less)
+    } else if y < -TWO_63 {
+        Some(Ordering::Greater)
+    } else {
+        let whole = y.trunc();
+        Some(x.cmp(&(whole as i64)).then(whole.total_cmp(&y)))
     }
 }
 
@@ -308,7 +325,9 @@ impl Heap {
 
     fn equal_depth(&self, a: Value, b: Value, depth: u32) -> bool {
         match (a, b) {
-            (Value::Int(x), Value::Float(y)) | (Value::Float(y), Value::Int(x)) => x as f64 == y,
+            (Value::Int(x), Value::Float(y)) | (Value::Float(y), Value::Int(x)) => {
+                cmp_int_float(x, y) == Some(Ordering::Equal)
+            }
             (Value::Obj(x), Value::Obj(y)) => {
                 if x == y {
                     return true;

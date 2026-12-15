@@ -1,11 +1,12 @@
 //! The virtual machine: a stack machine that runs [`Program`]s and stops at every `await`.
 
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 use crate::builtins::BUILTINS;
 use crate::bytecode::{Capture, Const, Op, Program};
 use crate::error::{Error, TraceFrame};
-use crate::value::{Data, Heap, Map, Obj, Ref, Value};
+use crate::value::{Data, Heap, Map, Obj, Ref, Value, cmp_int_float};
 
 /// Deep enough for real recursion, shallow enough to fail cleanly instead of eating all memory.
 pub const MAX_FRAMES: usize = 10_000;
@@ -815,12 +816,18 @@ impl Vm {
         self.error(format!("cannot {verb} {} and {}", self.type_name(a), self.type_name(b)))
     }
 
-    pub(crate) fn compare(&self, a: Value, b: Value) -> Result<std::cmp::Ordering, Error> {
+    pub(crate) fn compare(&self, a: Value, b: Value) -> Result<Ordering, Error> {
         if let (Value::Int(x), Value::Int(y)) = (a, b) {
             return Ok(x.cmp(&y));
         }
-        if let (Some(x), Some(y)) = (num(a), num(b)) {
-            return x.partial_cmp(&y).ok_or_else(|| self.error("cannot compare NaN"));
+        let numbers = match (a, b) {
+            (Value::Int(x), Value::Float(y)) => Some(cmp_int_float(x, y)),
+            (Value::Float(x), Value::Int(y)) => Some(cmp_int_float(y, x).map(Ordering::reverse)),
+            (Value::Float(x), Value::Float(y)) => Some(x.partial_cmp(&y)),
+            _ => None,
+        };
+        if let Some(ord) = numbers {
+            return ord.ok_or_else(|| self.error("cannot compare NaN"));
         }
         if let (Some(x), Some(y)) = (self.heap.as_str(a), self.heap.as_str(b)) {
             return Ok(x.cmp(y));

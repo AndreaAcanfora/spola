@@ -237,6 +237,61 @@ fn builtins() {
 }
 
 #[test]
+fn ranges_at_the_limits_of_integers() {
+    let src = r#"
+        let max = 9223372036854775807
+        let min = -max - 1
+        print(range(max - 7, max, 5), range(min + 7, min, -5))
+        print(range(min, max, max), range(0, 10, min), range(10, 0, min))
+        print(range(0, 7, 3), range(0, 6, 3), range(5, 5), range(5, 0))
+    "#;
+    let expected = concat!(
+        "[9223372036854775800, 9223372036854775805] [-9223372036854775801, -9223372036854775806]\n",
+        "[-9223372036854775808, -1, 9223372036854775806] [] [10]\n",
+        "[0, 3, 6] [0, 3] [] []\n",
+    );
+    assert_eq!(output(src), expected);
+    assert!(error("range(-9000000000000000000, 9000000000000000000)").contains("range: range too large"));
+}
+
+#[test]
+fn sort_rejects_values_without_an_order() {
+    // Long, shuffled lists: the standard library's sort panics on some of them if the order is inconsistent.
+    for n in [2, 25, 60, 300] {
+        for (other, message) in [("\"x{i}\"", "cannot compare"), ("float(\"nan\")", "cannot compare NaN")] {
+            for every in 2..8 {
+                let e = error(&format!(
+                    "let xs = []\nfor i in range({n}) {{\n  if i % {every} == 1 {{ push(xs, {other}) }} else {{ push(xs, i * 7919 % 1009) }}\n}}\nsort(xs)"
+                ));
+                assert!(e.contains("sort: ") && e.contains(message), "{e}");
+            }
+        }
+    }
+    assert_eq!(
+        output("print(sort([]), sort([nil]), sort([2, 1.5, -1]))"),
+        "[] [nil] [-1, 1.5, 2]\n"
+    );
+}
+
+#[test]
+fn big_ints_and_floats_compare_exactly() {
+    // 2^53 + 1 has no float: rounding it would make it equal to 2^53
+    let src = r#"
+        let f = float(9007199254740992)
+        print(9007199254740992 == f, 9007199254740993 == f, 9007199254740993 > f, f < 9007199254740993)
+        print(9223372036854775807 < float(9223372036854775807), 1 < 1.5, -1 > -1.5, 0 == -0.0, 2 == 2.0)
+        let xs = []
+        for i in range(300) {
+            let n = 9007199254740992 + i * 7919 % 13
+            if i % 2 == 0 { push(xs, n) } else { push(xs, float(n)) }
+        }
+        let sorted = sort(xs)
+        for i in range(1, len(sorted)) { assert(sorted[i - 1] <= sorted[i]) }
+    "#;
+    assert_eq!(output(src), "true false true true\ntrue true true true true\n");
+}
+
+#[test]
 fn await_passes_values_through_the_host() {
     let src = r#"
         let a = await echo(20)
