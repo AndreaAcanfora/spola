@@ -56,7 +56,9 @@ impl Store {
     pub fn save(&self, bytes: &[u8]) -> Result<(), String> {
         match self {
             Store::File(p) => {
-                let tmp = p.with_extension("tmp");
+                // appended, not `with_extension`: deploy.prod and deploy.staging must not share deploy.tmp
+                let mut tmp = p.clone().into_os_string();
+                tmp.push(".tmp");
                 let write = || -> std::io::Result<()> {
                     let mut f = std::fs::File::create(&tmp)?;
                     f.write_all(bytes)?;
