@@ -515,7 +515,8 @@ function perform(effect) {
   const [a] = effect.args;
   switch (effect.name) {
     case "sleep": {
-      const ms = Math.max(0, Number(a) || 0) * 1000;
+      if (typeof a !== "number") return failEffect("sleep(seconds) needs a number");
+      const ms = Math.max(0, a) * 1000;
       s.timer = setTimeout(() => finishEffect(null), ms);
       return;
     }

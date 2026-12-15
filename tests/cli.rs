@@ -47,3 +47,21 @@ fn saving_a_checkpoint_touches_no_other_file() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "got Ada\n");
 }
+
+#[test]
+fn sleep_needs_a_number() {
+    let dir = dir("sleep_needs_a_number");
+    for arg in ["\"5\"", "nil", "", "float(\"nan\")"] {
+        std::fs::write(dir.join("sleep.sp"), format!("await sleep({arg})\nprint(\"slept\")")).unwrap();
+        let out = spola(&dir, &["run", "sleep.sp"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "sleep({arg}): {out:?}");
+        assert!(stderr.contains("sleep(seconds) needs a number"), "{stderr}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+    }
+    for arg in ["0", "0.01", "-1"] {
+        std::fs::write(dir.join("sleep.sp"), format!("await sleep({arg})\nprint(\"slept\")")).unwrap();
+        let out = spola(&dir, &["run", "sleep.sp"]);
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "slept\n", "sleep({arg})");
+    }
+}

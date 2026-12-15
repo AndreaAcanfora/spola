@@ -35,9 +35,12 @@ impl Host {
 
     /// Runs before the checkpoint that precedes an effect: records what must survive a crash during it.
     pub fn before(&self, name: &str, args: &[Data], host: &mut Data) {
-        if name == "sleep" && *host == Data::Nil {
-            let secs = args.first().and_then(Data::as_f64).unwrap_or(0.0).max(0.0);
-            let until = now_ms() + (secs * 1000.0) as i64;
+        // without a valid number nothing is recorded, and performing the effect reports it
+        if name == "sleep"
+            && *host == Data::Nil
+            && let Some(secs) = args.first().and_then(Data::as_f64).filter(|s| !s.is_nan())
+        {
+            let until = now_ms().saturating_add((secs.max(0.0) * 1000.0) as i64);
             *host = Data::Map(vec![("sleep_until".into(), Data::Int(until))]);
         }
     }

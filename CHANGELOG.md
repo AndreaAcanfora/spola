@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `sort` raises an error on mixed types and NaN; on some lists it crashed the process.
+- `range` no longer runs out of memory near the limits of 64-bit integers.
+- Ints and floats compare exactly, also above 2^53.
+- `parse_json` rejects unpaired surrogates in `\u` escapes instead of decoding them to a wrong character.
+- Checkpoints whose names differ only in the extension no longer share a temporary file.
+- `await sleep(x)` fails when `x` is not a number, instead of not sleeping.
+
 ## 0.1.0 (2026-11-09)
 
 First release.
